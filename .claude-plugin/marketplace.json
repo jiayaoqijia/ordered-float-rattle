@@ -1,0 +1,15 @@
+{
+  "name": "ordered-float-rattle",
+  "owner": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "description": "Use ordered-float-rattle, proved total orders on floats for Rattle, with the OrderedFloat and NotNan of the Rust crate ordered-float: comparing, sorting and arithmetic, with NaN as the largest value.",
+  "plugins": [
+    {
+      "name": "ordered-float-rattle",
+      "source": "./",
+      "description": "Use ordered-float-rattle, proved total orders on floats for Rattle, with the OrderedFloat and NotNan of the Rust crate ordered-float: comparing, sorting and arithmetic, with NaN as the largest value."
+    }
+  ]
+}

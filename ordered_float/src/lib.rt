@@ -1,0 +1,354 @@
+// Copyright 2026 The ordered-float-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Floats with a total order, as `OrderedFloat<f64>` and `NotNan<f64>` of the Rust crate `ordered-float`.
+//!
+//! A contract sees each as the `Float` that it holds. Every NaN is equal to every other NaN, and greater than every
+//! number, and -0 is equal to 0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use std::cmp::Ordering;
+use std::hash::{Hash, Hasher};
+use std::marker::Model;
+use std::num::MaybeNan;
+use std::ops::{Add, Div, Mul, Neg, Sub};
+
+ghost { from Rattle.ordered_float.specs use Float };
+
+/// Whether `a >= b` in the crate's order: a NaN is at least anything.
+#[inline]
+fn at_least(a: f64, b: f64) -> bool
+    ensures { result ≡ specs.at_least a b }
+{
+    a.is_nan() | (a >= b)
+}
+
+/// The crate's `cmp`: `Less` unless `self >= other`, then `Greater` unless `other >= self`.
+#[inline]
+fn compare(a: f64, b: f64) -> Ordering
+    ensures { result ≡ specs.order a b }
+{
+    if !at_least(a, b) {
+        Ordering::Less
+    } else if !at_least(b, a) {
+        Ordering::Greater
+    } else {
+        Ordering::Equal
+    }
+}
+
+#[inline]
+fn same(a: f64, b: f64) -> bool
+    ensures { result ≡ specs.same a b }
+{
+    if a.is_nan() { b.is_nan() } else { a == b }
+}
+
+/// What the crate hashes: the bits, the same for every NaN and for both zeros.
+#[inline]
+fn hash_key(a: f64) -> u64
+    ensures { result ≡ specs.hash_key a }
+{
+    if a.is_nan() {
+        0x7ff8_0000_0000_0000
+    } else if a == 0.0 {
+        0
+    } else {
+        a.to_bits()
+    }
+}
+
+/// A float with any bits, from one that may be a NaN.
+#[inline]
+fn plain(value: MaybeNan<f64>) -> f64
+    ensures { specs.forget_nan_bits result ≡ value }
+{
+    f64::from_bits(value.to_bits())
+}
+
+// ---- OrderedFloat
+
+/// A float that compares as the crate's `OrderedFloat<f64>` does.
+#[derive(Clone, Copy)]
+pub struct OrderedFloat(pub f64);
+
+impl Model for OrderedFloat {
+    ghost Value = { Float };
+    ghost OrderedFloat = { λ value. value };
+}
+
+impl OrderedFloat {
+    #[inline]
+    pub fn into_inner(self) -> f64
+        ensures { result ≡ self }
+    {
+        self.0
+    }
+
+    #[inline]
+    pub fn is_nan(self) -> bool
+        ensures { result ≡ specs.is_nan self }
+    {
+        self.0.is_nan()
+    }
+}
+
+impl From<f64> for OrderedFloat {
+    ghost from_gives = { λ value result. result ≡ value };
+
+    #[inline]
+    fn from(value: f64) -> OrderedFloat {
+        OrderedFloat(value)
+    }
+}
+
+/// Two NaNs are equal, and else it is `==` of floats.
+impl PartialEq for OrderedFloat {
+    ghost eq = { specs.same };
+
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        same(self.0, other.0)
+    }
+}
+
+impl Eq for OrderedFloat {}
+
+impl PartialOrd for OrderedFloat {
+    ghost partial_cmp = { λ x y. Some (specs.order x y) };
+
+    #[inline]
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(compare(self.0, other.0))
+    }
+}
+
+impl Ord for OrderedFloat {
+    ghost cmp = { specs.order };
+
+    #[inline]
+    fn cmp(&self, other: &Self) -> Ordering {
+        compare(self.0, other.0)
+    }
+}
+
+/// Equal values hash alike: all NaNs, and -0 and 0.
+impl Hash for OrderedFloat {
+    ghost hash = { specs.hashed };
+
+    #[inline]
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        hash_key(self.0).hash(state);
+    }
+}
+
+impl Add for OrderedFloat {
+    type Output = OrderedFloat;
+
+    ghost gives = { λ a b result. specs.forget_nan_bits result ≡ specs.add a b };
+
+    #[inline]
+    fn add(self, other: OrderedFloat) -> OrderedFloat {
+        OrderedFloat(plain(MaybeNan::new(self.0) + MaybeNan::new(other.0)))
+    }
+}
+
+impl Sub for OrderedFloat {
+    type Output = OrderedFloat;
+
+    ghost gives = { λ a b result. specs.forget_nan_bits result ≡ specs.sub a b };
+
+    #[inline]
+    fn sub(self, other: OrderedFloat) -> OrderedFloat {
+        OrderedFloat(plain(MaybeNan::new(self.0) - MaybeNan::new(other.0)))
+    }
+}
+
+impl Mul for OrderedFloat {
+    type Output = OrderedFloat;
+
+    ghost gives = { λ a b result. specs.forget_nan_bits result ≡ specs.mul a b };
+
+    #[inline]
+    fn mul(self, other: OrderedFloat) -> OrderedFloat {
+        OrderedFloat(plain(MaybeNan::new(self.0) * MaybeNan::new(other.0)))
+    }
+}
+
+impl Div for OrderedFloat {
+    type Output = OrderedFloat;
+
+    ghost gives = { λ a b result. specs.forget_nan_bits result ≡ specs.div a b };
+
+    #[inline]
+    fn div(self, other: OrderedFloat) -> OrderedFloat {
+        OrderedFloat(plain(MaybeNan::new(self.0) / MaybeNan::new(other.0)))
+    }
+}
+
+impl Neg for OrderedFloat {
+    type Output = OrderedFloat;
+
+    ghost gives = { λ a result. specs.forget_nan_bits result ≡ specs.forget_nan_bits (specs.negate a) };
+
+    #[inline]
+    fn neg(self) -> OrderedFloat {
+        OrderedFloat(plain(-MaybeNan::new(self.0)))
+    }
+}
+
+// ---- NotNan
+
+/// A float that is not a NaN. Arithmetic that gives a NaN panics, as in the crate.
+#[derive(Clone, Copy)]
+pub struct NotNan {
+    value: f64,
+    ghost number: { specs.is_nan value ≡ false },
+}
+
+impl Model for NotNan {
+    ghost Value = { Float };
+    ghost NotNan = { λ value. value };
+}
+
+/// What `NotNan::new` gives for a NaN.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct FloatIsNan;
+
+impl NotNan {
+    #[inline]
+    pub fn new(value: f64) -> Result<NotNan, FloatIsNan>
+        ensures number { (it : Float) → result ≡ Ok it → (it ≡ value) }
+        ensures nan { (e : types.FloatIsNan) → result ≡ Err e → specs.is_nan value ≡ true }
+        ensures ok { specs.is_nan value ≡ false → result ≡ Ok value }
+    {
+        if value.is_nan() { Err(FloatIsNan) } else { Ok(NotNan { value }) }
+    }
+
+    #[inline]
+    pub fn into_inner(self) -> f64
+        ensures { (result ≡ self) × (specs.is_nan result ≡ false) }
+    {
+        self.value
+    }
+}
+
+impl PartialEq for NotNan {
+    ghost eq = { specs.same };
+
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+    }
+}
+
+impl Eq for NotNan {}
+
+impl PartialOrd for NotNan {
+    ghost partial_cmp = { λ x y. Some (specs.order x y) };
+
+    #[inline]
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(compare(self.value, other.value))
+    }
+}
+
+impl Ord for NotNan {
+    ghost cmp = { specs.order };
+
+    #[inline]
+    fn cmp(&self, other: &Self) -> Ordering {
+        compare(self.value, other.value)
+    }
+}
+
+impl Hash for NotNan {
+    ghost hash = { specs.hashed };
+
+    #[inline]
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        hash_key(self.value).hash(state);
+    }
+}
+
+/// A sum that is a NaN panics, as `inf + -inf` does in the crate.
+impl Add for NotNan {
+    type Output = NotNan;
+
+    ghost gives = { λ a b result. result ≡ specs.add a b };
+
+    #[inline]
+    fn add(self, other: NotNan) -> NotNan
+        panics_only_if { specs.is_nan (specs.add self other) ≡ true }
+    {
+        let sum = MaybeNan::new(self.value) + MaybeNan::new(other.value);
+        if sum.is_nan() {
+            panic!("Addition resulted in NaN");
+        }
+        NotNan { value: plain(sum) }
+    }
+}
+
+impl Sub for NotNan {
+    type Output = NotNan;
+
+    ghost gives = { λ a b result. result ≡ specs.sub a b };
+
+    #[inline]
+    fn sub(self, other: NotNan) -> NotNan
+        panics_only_if { specs.is_nan (specs.sub self other) ≡ true }
+    {
+        let difference = MaybeNan::new(self.value) - MaybeNan::new(other.value);
+        if difference.is_nan() {
+            panic!("Subtraction resulted in NaN");
+        }
+        NotNan { value: plain(difference) }
+    }
+}
+
+impl Mul for NotNan {
+    type Output = NotNan;
+
+    ghost gives = { λ a b result. result ≡ specs.mul a b };
+
+    #[inline]
+    fn mul(self, other: NotNan) -> NotNan
+        panics_only_if { specs.is_nan (specs.mul self other) ≡ true }
+    {
+        let product = MaybeNan::new(self.value) * MaybeNan::new(other.value);
+        if product.is_nan() {
+            panic!("Multiplication resulted in NaN");
+        }
+        NotNan { value: plain(product) }
+    }
+}
+
+impl Div for NotNan {
+    type Output = NotNan;
+
+    ghost gives = { λ a b result. result ≡ specs.div a b };
+
+    #[inline]
+    fn div(self, other: NotNan) -> NotNan
+        panics_only_if { specs.is_nan (specs.div self other) ≡ true }
+    {
+        let quotient = MaybeNan::new(self.value) / MaybeNan::new(other.value);
+        if quotient.is_nan() {
+            panic!("Division resulted in NaN");
+        }
+        NotNan { value: plain(quotient) }
+    }
+}
+
+impl Neg for NotNan {
+    type Output = NotNan;
+
+    ghost gives = { λ a result. result ≡ specs.negate a };
+
+    #[inline]
+    fn neg(self) -> NotNan {
+        NotNan { value: -self.value }
+    }
+}

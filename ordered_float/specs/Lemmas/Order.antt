@@ -1,0 +1,81 @@
+-- Copyright 2026 The ordered-float-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The crate's order is total: a NaN is above every number, and the numbers keep the order of IEEE 754's `<`.
+use Rattle.core.specs.Lemmas.Traits.Cmp as laws
+use Rattle.core.specs.Lemmas.Traits.PartialCmp as partial_laws
+from Rattle.core.specs.Traits.Cmp use
+    Equal, Greater, IsEquivalence, IsPartialEquivalence, IsPartialOrder, IsTotalOrder, Less, Ordering, is_eq
+from Rattle.ordered_float.specs.Lemmas.FloatCmp use equal_if_neither, is_number, one_way, passes
+from Rattle.ordered_float.specs use at_least, order, same
+from RattleIeee.Compare use eq, lt
+from RattleIeee.Float use Float, fin, inf, is_nan, nan
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.Option use some
+from std.Path use fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The facts about `<` that the laws need, as in Rattle's `by_less`, with `nan` the floats that are no number.
+mod _ {A : Type 0} (less equal : A → A → Bool) (number nan : A → Bool)
+    (no_number : (x : A) → nan x ≡ not (number x))
+    (one : (x y : A) → less x y ≡ true → (less y x ≡ false) × (number x ≡ true) × (number y ≡ true))
+    (neither : (x y : A)
+      → equal x y ≡ (number x && (number y && (not (less x y) && not (less y x)))))
+    (through : (x y z : A)
+      → number y ≡ true
+      → less x y ≡ false
+      → less y z ≡ false
+      → less x z ≡ false) where
+  abbrev at : A → A → Bool
+  at a b = nan a || (less b a || equal b a)
+
+  abbrev ord : A → A → Ordering
+  ord a b = cond (at a b) (cond (at b a) Equal Greater) Less
+
+  abbrev sm : A → A → Bool
+  sm a b = cond (nan a) (nan b) (equal a b)
+
+  at_is : (a b : A) → at a b ≡ (not (number a) || (number b && not (less a b)))
+  at_is a b = grind only (no_number a, no_number b, neither b a, one b a)
+
+  ord_total : IsTotalOrder ord
+  ord_total = record {
+    antisymm = λ x y. grind only (at_is x y, at_is y x, one x y, one y x);
+    trans = λ x y z p q. grind only (p, q, at_is x y, at_is y z, at_is x z, one y z, through x z y);
+    congr = λ x y z e.
+        let forward : at x z ≡ at y z =
+          grind only (e, at_is x y, at_is y x, at_is x z, at_is y z, through x y z, through y x z) in
+        let back : at z x ≡ at z y =
+          grind only (e, at_is x y, at_is y x, at_is z x, at_is z y, through z x y, through z y x) in
+        grind only (e, forward, back, at_is x y, at_is y x);
+  }
+
+  sm_ties : (a b : A) → sm a b ≡ is_eq (ord a b)
+  sm_ties a b = grind only (at_is a b, at_is b a, neither a b, no_number a, no_number b)
+
+nan_no_number : (x : Float) → is_nan x ≡ not (is_number x)
+nan_no_number (nan _ _ _) = refl
+nan_no_number (inf _) = refl
+nan_no_number (fin _ _ _) = refl
+
+pub total : IsTotalOrder order
+total = ord_total lt eq is_number is_nan nan_no_number one_way equal_if_neither passes
+
+pub ties : (x y : Float) → same x y ≡ is_eq (order x y)
+ties = sm_ties lt eq is_number is_nan nan_no_number one_way equal_if_neither passes
+
+pub equivalence : IsEquivalence same
+equivalence =
+    subst IsEquivalence (fun_ext λ x. fun_ext λ y. sym (ties x y)) (laws.ties total)
+
+pub partial_equivalence : IsPartialEquivalence same
+partial_equivalence = partial_laws.of_equivalence equivalence
+
+pub partial_order : IsPartialOrder same λ x y. some (order x y)
+partial_order =
+    let of_order = partial_laws.of_total total in
+    record {
+      antisymm = of_order.antisymm;
+      trans = of_order.trans;
+      matches_eq = ties;
+      congr = λ x y z is. of_order.congr x y z (sym (ties x y) ∙ is);
+    }

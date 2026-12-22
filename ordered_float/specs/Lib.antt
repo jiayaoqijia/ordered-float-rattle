@@ -1,0 +1,57 @@
+-- Copyright 2026 The ordered-float-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The crate's order of floats, and its arithmetic, in the words of RattleIeee.
+
+pub mod Lemmas
+
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Hash use State, unsigned
+from RattleIeee.Bits use to_bits
+from RattleIeee.Arithmetic use add as ieee_add, div as ieee_div, mul as ieee_mul, sub as ieee_sub
+from RattleIeee.Compare use eq, le, lt
+from RattleIeee.Float use Float, binary64, canonicalize, fin, neg
+pub from RattleIeee.Float use is_nan, Float
+from RattleIntegers.Integer use pos
+from std.Bool use Bool, cond, false, true, ◌||◌
+
+-- `a >= b` in the crate's order: a NaN is at least anything, and else it is `>=` of floats.
+abbrev pub at_least : Float → Float → Bool
+at_least a b = is_nan a || le b a
+
+-- The crate's `cmp`.
+abbrev pub order : Float → Float → Ordering
+order a b = cond (at_least a b) (cond (at_least b a) Equal Greater) Less
+
+-- The crate's `==`: two NaNs are equal, and else it is `==` of floats, where -0 is 0.
+abbrev pub same : Float → Float → Bool
+same a b = cond (is_nan a) (is_nan b) (eq a b)
+
+abbrev pub forget_nan_bits : Float → Float
+forget_nan_bits = canonicalize
+
+abbrev pub add : Float → Float → Float
+add = ieee_add binary64
+
+abbrev pub sub : Float → Float → Float
+sub = ieee_sub binary64
+
+abbrev pub mul : Float → Float → Float
+mul = ieee_mul binary64
+
+abbrev pub div : Float → Float → Float
+div = ieee_div binary64
+
+abbrev pub negate : Float → Float
+negate = neg
+
+abbrev pub zero : Float
+zero = fin false 0 (pos 0)
+
+-- The bits that the crate hashes: those of the quiet NaN for every NaN, 0 for both zeros, and else the float's.
+abbrev pub hash_key : Float → ℕ
+hash_key a = cond (is_nan a) 9221120237041090560 (cond (eq a zero) 0 (to_bits binary64 a))
+
+abbrev pub hashed : Float → State → State
+hashed a = unsigned 8 (hash_key a)

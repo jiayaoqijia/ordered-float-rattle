@@ -1,0 +1,21 @@
+-- Copyright 2026 The ordered-float-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Traits.Cmp use Greater
+from Rattle.example.crate.given use largest-given
+from Rattle.ordered_float.specs use Float, order
+from RattleGenerated.Prelude use Some, length, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌
+from native.List use get_elem?
+
+abbrev pub largest {𝓁} : largest-given {𝓁, _}
+largest = record {
+  loop-i = λ now.
+      (1 ≤ now.i)
+      × (now.i ≤ length now.readings.now)
+      × ((j : ℕ) (x : Float) → j < now.i → get_elem? now.readings.now j ≡ Some x → order x now.best ≢ Greater)
+      × ((k : ℕ) × (get_elem? now.readings.now k ≡ Some now.best));
+  loop-i-measure = λ now. length now.readings - now.i;
+}

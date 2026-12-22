@@ -1,0 +1,65 @@
+// Copyright 2026 The ordered-float-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Readings from a sensor, where a failed reading is a NaN. `OrderedFloat` gives them an order, so the largest can be
+//! found and the list sorted, with the failed ones at the end.
+
+#![targets("x86_64-linux")]
+
+use ordered_float::{NotNan, OrderedFloat};
+
+ghost { from Rattle.ordered_float.specs use Float, order };
+ghost { from Rattle.core.specs.Traits.Cmp use Greater };
+ghost { from native.List use get_elem? };
+
+/// The largest reading, in the crate's order: no reading is above it, and it is one of them.
+pub fn largest(readings: &[OrderedFloat]) -> OrderedFloat
+    requires { 0 < length readings.now }
+    ensures above { (i : ℕ) (x : Float) → get_elem? readings.now i ≡ Some x → order x result ≢ Greater }
+    ensures among { (i : ℕ) × (get_elem? readings.now i ≡ Some result) }
+    total_if { ⊤ }
+{
+    let mut best = readings[0];
+    let mut i = 1;
+    while i < readings.len() {
+        if readings[i] > best {
+            best = readings[i];
+        }
+        i += 1;
+    }
+    best
+}
+
+#[unconfined]
+fn main() {
+    let nan = f64::from_bits(0x7ff8_0000_0000_0000);
+    let mut readings = vec![
+        OrderedFloat(21.5),
+        OrderedFloat(nan),
+        OrderedFloat(-3.25),
+        OrderedFloat(19.0),
+        OrderedFloat(-0.0),
+        OrderedFloat(0.0),
+    ];
+    let top = largest(&readings);
+    println!("largest reading is a NaN: {}", top.is_nan());
+    readings.sort_unstable();
+    let mut i = 0;
+    while i < readings.len() {
+        println!("reading {}: {}", i, readings[i].into_inner());
+        i += 1;
+    }
+    let mut total = match NotNan::new(0.0) {
+        Ok(n) => n,
+        Err(_) => return,
+    };
+    let mut j = 0;
+    while j < readings.len() {
+        match NotNan::new(readings[j].into_inner()) {
+            Ok(n) => total = total + n,
+            Err(_) => {}
+        }
+        j += 1;
+    }
+    println!("sum of the good readings: {}", total.into_inner());
+}

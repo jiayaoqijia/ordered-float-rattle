@@ -1,0 +1,86 @@
+-- Copyright 2026 The ordered-float-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Equal floats have the same key, so they hash alike. Two finite floats that are equal and not zero have the same
+-- sign and the same value, and the bits of a float depend on those alone.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.ordered_float.specs.Lemmas.FloatCmp use equal_if_neither, is_number
+from Rattle.ordered_float.specs.Lemmas.Order use equivalence
+from Rattle.ordered_float.specs use hash_key, same, zero
+from RattleIeee.Bits use to_bits
+from RattleIeee.Compare use eq, level
+from RattleIeee.Float use Float, Format, binary64, down, fin, inf, is_nan, low, nan, up
+from RattleIntegers.Integer use ℤ
+from RattleSep.Proofs.Ieee.Fits use down_pos, up_pos
+from native.Nat use div-div-eq-div-mul, mul-div_cancel, mul-pos, mul_comm, mul_right_comm
+from std.Bool use Bool, cond, false, true
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Over two denominators: a / q ≡ b / p when a * p ≡ b * q.
+pub cross_div : (a b p q : ℕ) → 0 < p → 0 < q → a * p ≡ b * q → a / q ≡ b / p
+cross_div a b p q has_p has_q same_product =
+    let left : a / q ≡ a * p / (p * q) =
+      ap (λ it. it / q) (sym (mul-div_cancel a has_p)) ∙ div-div-eq-div-mul (a * p) p q in
+    let right : b / p ≡ b * q / (q * p) =
+      ap (λ it. it / p) (sym (mul-div_cancel b has_q)) ∙ div-div-eq-div-mul (b * q) q p in
+    left ∙ ap (λ it. it / (p * q)) same_product ∙ ap (λ it. b * q / it) (mul_comm p q) ∙ sym right
+
+-- The scaled value that `to_bits` reads.
+scaled_same : (f : Format) (m n : ℕ) (e d : ℤ)
+    → m * up e * down d ≡ n * up d * down e
+    → m * up e * 2 ^ low f / down e ≡ n * up d * 2 ^ low f / down d
+scaled_same f m n e d same_value =
+    cross_div (m * up e * 2 ^ low f) (n * up d * 2 ^ low f) (down d) (down e) (down_pos d) (down_pos e)
+      (mul_right_comm (m * up e) (2 ^ low f) (down d)
+        ∙ ap (λ it. it * 2 ^ low f) same_value
+        ∙ sym (mul_right_comm (n * up d) (2 ^ low f) (down e)))
+
+bits_of_fin : (f : Format) (s : Bool) (m n : ℕ) (e d : ℤ)
+    → m * up e * 2 ^ low f / down e ≡ n * up d * 2 ^ low f / down d
+    → to_bits f (fin s m e) ≡ to_bits f (fin s n d)
+bits_of_fin f s m n e d same_scaled = rw same_scaled refl
+
+-- Two equal floats that are not zero have the same bits.
+pub same_bits : (f : Format) (x y : Float) → eq x y ≡ true → eq x zero ≡ false → to_bits f x ≡ to_bits f y
+same_bits _ (nan _ _ _) _ never _ = absurd (grind only never)
+same_bits _ (inf _) (nan _ _ _) never _ = absurd (grind only never)
+same_bits _ (inf s) (inf t) is _ = let sign : s ≡ t = grind only is in ap (λ it. to_bits _ (inf it)) sign
+same_bits _ (inf _) (fin _ _ _) never _ = absurd (grind only never)
+same_bits _ (fin _ _ _) (nan _ _ _) never _ = absurd (grind only never)
+same_bits _ (fin _ _ _) (inf _) never _ = absurd (grind only never)
+same_bits f (fin s m e) (fin t n d) is not_zero =
+    let some : 0 < m * up e = grind only (not_zero) in
+    let nonzero : 0 < m * up e * down d = mul-pos some (down_pos d) in
+    let value : m * up e * down d ≡ n * up d * down e = grind only (is, nonzero) in
+    let sign : s ≡ t = grind only (is, nonzero) in
+    bits_of_fin f s m n e d (scaled_same f m n e d value) ∙ ap (λ it. to_bits f (fin it n d)) sign
+
+-- Floats that are equal are numbers.
+numbers : (x y : Float) → eq x y ≡ true → (is_nan x ≡ false) × (is_nan y ≡ false)
+numbers (nan _ _ _) _ never = absurd (grind only never)
+numbers (inf _) (nan _ _ _) never = absurd (grind only never)
+numbers (inf _) (inf _) _ = (refl, refl)
+numbers (inf _) (fin _ _ _) _ = (refl, refl)
+numbers (fin _ _ _) (nan _ _ _) never = absurd (grind only never)
+numbers (fin _ _ _) (inf _) _ = (refl, refl)
+numbers (fin _ _ _) (fin _ _ _) _ = (refl, refl)
+
+zero_number : is_nan zero ≡ false
+zero_number = refl
+
+-- Two numbers that are equal, split on whether they are zero.
+numbers_key : (x y : Float) → eq x y ≡ true → is_nan x ≡ false → is_nan y ≡ false
+    → (b : Bool) → eq x zero ≡ b → eq y zero ≡ b → hash_key x ≡ hash_key y
+numbers_key x y _ nx ny true zx zy = grind only (nx, ny, zx, zy)
+numbers_key x y e nx ny false zx zy = grind only (nx, ny, zx, zy, same_bits binary64 x y e zx)
+
+nan_key : (x y : Float) → same x y ≡ true → (b : Bool) → is_nan x ≡ b → hash_key x ≡ hash_key y
+nan_key x y is true nx = let ny : is_nan y ≡ true = grind only (is, nx) in grind only (nx, ny)
+nan_key x y is false nx =
+    let e : eq x y ≡ true = grind only (is, nx) in
+    let ny : is_nan y ≡ false = (numbers x y e).1 in
+    let zero_same : eq x zero ≡ eq y zero = grind only (equivalence.congr x y zero is, nx, ny, zero_number) in
+    numbers_key x y e nx ny (eq x zero) refl (sym zero_same)
+
+pub same_key : (x y : Float) → same x y ≡ true → hash_key x ≡ hash_key y
+same_key x y is = nan_key x y is (is_nan x) refl

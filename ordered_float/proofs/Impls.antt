@@ -1,0 +1,58 @@
+-- Copyright 2026 The ordered-float-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The laws of comparing. `OrderedFloat` and `NotNan` compare alike, so their laws are the same; Order.antt has them.
+from RattleGenerated.Prelude use ThisTarget
+mod impl_proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+
+use Rattle.core.specs.Lemmas.Traits.Hash as hash_laws
+use Rattle.core.specs.Traits.Cmp as cmp
+from Rattle.core.specs.Traits.Hash use unsigned
+from Rattle.ordered_float.specs.Lemmas.Hash use same_key
+from Rattle.ordered_float.specs.Lemmas.Order use equivalence, partial_equivalence, partial_order, ties, total
+from Rattle.ordered_float.specs use hashed, order, same
+from RattleIeee.Float use Float
+from std.Option use some
+from std.Path use ap, refl, ◌≡◌
+
+pub impl-PartialEq-for-OrderedFloat-laws : cmp.IsPartialEquivalence same
+impl-PartialEq-for-OrderedFloat-laws = partial_equivalence
+
+pub impl-Eq-for-OrderedFloat-laws : cmp.IsEquivalence same
+impl-Eq-for-OrderedFloat-laws = equivalence
+
+pub impl-PartialOrd-for-OrderedFloat-laws : cmp.IsPartialOrder same λ x y. some (order x y)
+impl-PartialOrd-for-OrderedFloat-laws = partial_order
+
+pub impl-Ord-for-OrderedFloat-total : cmp.IsTotalOrder order
+impl-Ord-for-OrderedFloat-total = total
+
+pub impl-Ord-for-OrderedFloat-matches_partial_cmp : (x y : Float) → some (order x y) ≡ some (order x y)
+impl-Ord-for-OrderedFloat-matches_partial_cmp = λ _ _. refl
+
+pub impl-Ord-for-OrderedFloat-matches_eq : (x y : Float) → same x y ≡ cmp.is_eq (order x y)
+impl-Ord-for-OrderedFloat-matches_eq = ties
+
+pub impl-PartialEq-for-NotNan-laws : cmp.IsPartialEquivalence same
+impl-PartialEq-for-NotNan-laws = partial_equivalence
+
+pub impl-Eq-for-NotNan-laws : cmp.IsEquivalence same
+impl-Eq-for-NotNan-laws = equivalence
+
+pub impl-PartialOrd-for-NotNan-laws : cmp.IsPartialOrder same λ x y. some (order x y)
+impl-PartialOrd-for-NotNan-laws = partial_order
+
+pub impl-Ord-for-NotNan-total : cmp.IsTotalOrder order
+impl-Ord-for-NotNan-total = total
+
+pub impl-Ord-for-NotNan-matches_partial_cmp : (x y : Float) → some (order x y) ≡ some (order x y)
+impl-Ord-for-NotNan-matches_partial_cmp = λ _ _. refl
+
+pub impl-Ord-for-NotNan-matches_eq : (x y : Float) → same x y ≡ cmp.is_eq (order x y)
+impl-Ord-for-NotNan-matches_eq = ties
+
+pub impl-Hash-for-OrderedFloat-respects_eq : hash_laws.Respects same hashed
+impl-Hash-for-OrderedFloat-respects_eq x y is state = ap (λ key. unsigned 8 key state) (same_key x y is)
+
+pub impl-Hash-for-NotNan-respects_eq : hash_laws.Respects same hashed
+impl-Hash-for-NotNan-respects_eq x y is state = ap (λ key. unsigned 8 key state) (same_key x y is)

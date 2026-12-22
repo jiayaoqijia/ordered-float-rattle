@@ -1,0 +1,8 @@
+-- Copyright 2026 The ordered-float-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The facts that the laws of the order rest on.
+
+pub mod FloatCmp
+pub mod Order
+pub mod Hash

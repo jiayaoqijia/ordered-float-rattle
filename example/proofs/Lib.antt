@@ -1,0 +1,94 @@
+-- Copyright 2026 The ordered-float-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.core.specs.Lemmas.Traits.Cmp as laws
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, Less, Ordering
+from Rattle.example.crate.needs use largest-loop-i-preserved-goal, largest-returns-clause-above-goal
+from Rattle.ordered_float.specs.Lemmas.Order use total
+from Rattle.ordered_float.specs use Float, order
+from RattleGenerated.Prelude use Some, inl, inr, length, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto)
+
+-- A reading below the best is below any reading above the best.
+below_above : (x best r : Float) → order x best ≢ Greater → order r best ≡ Greater → order x r ≢ Greater
+below_above x best r low high =
+    let up : order best r ≡ Less = laws.flipped total {x = r} {y = best} high in
+    laws.at_most_trans total x best r low λ e. absurd (cc only (e, up))
+
+-- What the test `readings[i] > best` says.
+greater_or_not : (r best : Float) (answer : Ordering) → Some (order r best) ≡ Some answer
+    → (answer ≡ Greater) ⊎ (order r best ≢ Greater)
+greater_or_not r best Greater _ = inl refl
+greater_or_not r best Less is = inr λ e. absurd (cc only (is, e))
+greater_or_not r best Equal is = inr λ e. absurd (cc only (is, e))
+
+pub largest-loop-i-preserved {𝓁} : largest-loop-i-preserved-goal {𝓁}
+largest-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let r = known.element-readings-2.value in
+    let b = known.loop-i.best in
+    let i = known.loop-i.i in
+    let xs = known.args.readings.now in
+    let length_is : known.len.result ≡ length xs = known.len.ensures.value in
+    let at_i : get_elem? xs i ≡ Some r = known.element-readings-2.is in
+    let low : 1 ≤ known.i.result = omega only (known.i.is) in
+    let high : known.i.result ≤ length xs = omega only (known.i.is, known.loop-i-test.is, length_is) in
+    -- A reading at an index below the new one is an old one or the new one.
+    let at_or_below : (j : ℕ) (x : Float) → j < known.i.result → get_elem? xs j ≡ Some x
+        → (j < i) ⊎ (Some x ≡ Some r) =
+      λ j x below found.
+        let cases : (j < i) ⊎ (j ≡ i) = omega only (below, known.i.is) in
+        elim cases [
+          | inl lt ↦ inl lt
+          | inr e ↦ inr (sym found ∙ ap (λ k. get_elem? xs k) e ∙ at_i)
+        ] in
+    elim known.after-match-partial_cmp.branch [
+      | inl way ↦
+          let greater : order r b ≡ Greater =
+            cc only (known.partial_cmp.ensures.value, way.in-Some.is, way.in-Greater.is) in
+          elim known.if.branch [
+            | inl chosen ↦
+                let best_is = chosen.best-is in
+                (low, high,
+                  λ j x below found. elim (at_or_below j x below found) [
+                    | inl lt ↦
+                        subst (λ t. order x t ≢ Greater) (sym best_is) (below_above x b r (inv.2 j x lt found) greater)
+                    | inr same ↦ λ g. absurd (cc only (same, best_is, laws.equals_itself total r, g))
+                  ],
+                  (i, at_i ∙ ap Some (sym best_is)))
+            | inr kept ↦ absurd (cc only (kept.if.is, way.value-is))
+          ]
+      | inr way ↦
+          let not_greater : order r b ≢ Greater = λ g. elim way.not-in-Some.branch [
+            | inl none_way ↦ absurd (cc only (known.partial_cmp.ensures.value, none_way.in-None.is))
+            | inr some_way ↦ elim some_way.in_default.is [
+                | inl less ↦ absurd (cc only (known.partial_cmp.ensures.value, some_way.in-Some.is, less.is, g))
+                | inr equal ↦ absurd (cc only (known.partial_cmp.ensures.value, some_way.in-Some.is, equal.is, g))
+              ]
+          ] in
+          elim known.if.branch [
+            | inl chosen ↦ absurd (cc only (chosen.if.is, way.value-is))
+            | inr kept ↦
+                let best_is = kept.best-is in
+                (low, high,
+                  λ j x below found. elim (at_or_below j x below found) [
+                    | inl lt ↦ subst (λ t. order x t ≢ Greater) (sym best_is) (inv.2 j x lt found)
+                    | inr same ↦ λ g. not_greater (cc only (same, best_is, g))
+                  ],
+                  subst (λ t. (k : ℕ) × (get_elem? xs k ≡ Some t)) (sym best_is) inv.3)
+          ]
+    ]
+
+pub largest-returns-clause-above {𝓁} : largest-returns-clause-above-goal {𝓁}
+largest-returns-clause-above known j x found =
+    let inv = known.loop-i.invariant in
+    let bound = at_bound known.args.readings.now j found in
+    inv.2 j x (omega only (bound, known.loop-i-test.is, known.len.ensures.value)) found
